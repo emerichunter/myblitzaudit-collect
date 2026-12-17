@@ -365,6 +365,32 @@ def _lignes_gz(path):
     return n
 
 
+_RE_ENTETE = re.compile(r'^-- (BASE TABLE|VIEW)\|')
+_RE_G = re.compile(r'^\s*Create (Table|View):\s', re.I)
+_RE_TABLE = re.compile(r'^\|[^|]*\|\s*CREATE\s')
+_RE_BRUT = re.compile(r'^CREATE\s')
+
+
+def compter_ddl(lignes):
+    """Nombre d'objets dans un fichier DDL, selon ce qui est reellement present.
+
+    Priorite aux en-tetes '-- BASE TABLE|schema|nom' ecrits par le collecteur
+    (un par objet), sinon aux lignes '\\G' ('Create Table:' / 'Create View:'),
+    sinon au format --table ('| t | CREATE TABLE ...'), sinon 'CREATE ' en debut de ligne.
+    """
+    ent = g = tab = brut = 0
+    for ln in lignes:
+        if _RE_ENTETE.match(ln):
+            ent += 1
+        elif _RE_G.match(ln):
+            g += 1
+        elif _RE_TABLE.match(ln):
+            tab += 1
+        elif _RE_BRUT.match(ln):
+            brut += 1
+    return ent or g or tab or brut
+
+
 def recount(src):
     """Recompte tout depuis les fichiers, sans toucher au serveur.
 
@@ -413,9 +439,7 @@ def recount(src):
         objets = 0
         for x in fichiers:
             with gzip.open(f'{d}/{x}', 'rt', encoding='utf-8', errors='replace') as fh:
-                for line in fh:
-                    if line.startswith('CREATE '):
-                        objets += 1
+                objets += compter_ddl(fh)
         out['ddl'] = {'fichiers': len(fichiers), 'objets': objets,
                       'schemas': len(fichiers)}
     return out

@@ -30,7 +30,8 @@ done
 
 # 3. DDL : nombre de CREATE egal au nombre de tables du catalogue
 if compgen -G "$OBJ/ddl/*.gz" > /dev/null; then
-  n_ddl=$(zcat "$OBJ"/ddl/*.gz | grep -c '^CREATE ' || true)
+  n_ddl=$(zcat "$OBJ"/ddl/*.gz | grep -cE '^-- (BASE TABLE|VIEW)\|' || true)
+  [[ "$n_ddl" -gt 0 ]] || n_ddl=$(zcat "$OBJ"/ddl/*.gz | grep -ciE '^[[:space:]]*Create (Table|View):' || true)
   n_cat=$(python3 - "$BUNDLE" <<'PY'
 import json, glob, sys
 total = 0
