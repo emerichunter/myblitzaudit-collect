@@ -77,6 +77,10 @@ everything.
 | Views, routines, triggers, events (definitions and definers) | Definer passwords, credentials, connection strings |
 | Server version, uptime, OS-level metrics when `sys_collect.sh` is used | Files from the data directory |
 
+| Buffer pool counters (`innodb_buffer_pool_size`, occupied pages, hit ratio) | Relation names or user data — aggregated only |
+
+The buffer pool family is optional and additive: if `INFORMATION_SCHEMA.INNODB_BUFFER_POOL_STATS` is unavailable, the file falls back to `{"_present":false,"_reason":"..."}`. The collector never fails on a missing `buffer_pool`.
+
 The schema dump is `mysqldump --no-data`: structure only, never `--data`.
 
 Bundles are plain UTF-8 JSON and SQL. You can open them, diff them, or grep
@@ -125,6 +129,7 @@ my_audit_MY80_20260510_143022/
     schemata.tsv.gz              per-schema character set and collation
     ddl/appdb.ddl.sql.gz         SHOW CREATE for every table and view
     objects_summary.json         what was found, and what was proven absent
+  buffer_pool_db_appdb.json      buffer pool snapshot (optional; _present:false if unavailable)
   manifest.json                  what was collected, when, from where
 ```
 

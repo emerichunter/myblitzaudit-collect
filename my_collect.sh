@@ -276,6 +276,63 @@ _kb() {
 }
 
 # ---------------------------------------------------------------------------
+# _collect_buffer_pool_my DB OUT_FILE
+# Collects buffer_pool family (optional; _present:false if INNODB_BUFFER_POOL_STATS missing)
+# ---------------------------------------------------------------------------
+_collect_buffer_pool_my() {
+  local db="$1"
+  local out="$2"
+  local has_bps bp_size pages page_sz occupied hot hit
+
+  has_bps=$(_mysql_cmd "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='information_schema' AND TABLE_NAME='INNODB_BUFFER_POOL_STATS';" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  if [[ "$has_bps" != "1" ]]; then
+    printf '{"_present":false,"_reason":"INNODB_BUFFER_POOL_STATS indisponible"}\n' > "$out"
+    return 0
+  fi
+
+  bp_size=$(_mysql_cmd "SELECT CAST(@@innodb_buffer_pool_size AS SIGNED);" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  bp_size="${bp_size:-0}"
+
+  pages=$(_mysql_cmd "SELECT COALESCE(CAST(DATABASE_PAGES AS SIGNED),0) FROM information_schema.INNODB_BUFFER_POOL_STATS LIMIT 1;" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  pages="${pages:-0}"
+  page_sz=$(_mysql_cmd "SELECT CAST(@@innodb_page_size AS SIGNED);" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  page_sz="${page_sz:-16384}"
+  occupied=$(( pages * page_sz ))
+
+  hot=$(_mysql_cmd "SELECT CAST(NUMBER_PAGES_CREATED AS SIGNED) FROM information_schema.INNODB_BUFFER_POOL_STATS LIMIT 1;" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  if [[ -z "$hot" || "$hot" == "0" ]]; then
+    hot=$(_mysql_cmd "SELECT COALESCE(CAST(YOUNG_PAGES AS SIGNED), CAST(DATABASE_PAGES AS SIGNED) - COALESCE(CAST(OLD_DATABASE_PAGES AS SIGNED),0)) FROM information_schema.INNODB_BUFFER_POOL_STATS LIMIT 1;" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  fi
+  if [[ -z "$hot" ]] || ! [[ "$hot" =~ ^-?[0-9]+$ ]]; then hot="null"; fi
+  # Convert page count to bytes if numeric
+  if [[ "$hot" != "null" && "$page_sz" =~ ^[0-9]+$ ]]; then
+    hot=$(( hot * page_sz ))
+  fi
+
+  local req_val reads_val
+  if $IS_MARIADB; then
+    req_val=$(_mysql_cmd "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME='Innodb_buffer_pool_read_requests';" "information_schema" 2>/dev/null | tr -d '[:space:]')
+    reads_val=$(_mysql_cmd "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME='Innodb_buffer_pool_reads';" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  else
+    req_val=$(_mysql_cmd "SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME='Innodb_buffer_pool_read_requests';" "information_schema" 2>/dev/null | tr -d '[:space:]')
+    reads_val=$(_mysql_cmd "SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME='Innodb_buffer_pool_reads';" "information_schema" 2>/dev/null | tr -d '[:space:]')
+  fi
+  req_val="${req_val:-0}"
+  reads_val="${reads_val:-0}"
+  hit=0
+  if [[ "$req_val" =~ ^[0-9]+$ && "$reads_val" =~ ^[0-9]+$ ]]; then
+    local denom=$(( req_val + reads_val ))
+    if (( denom > 0 )); then
+      hit=$(( req_val * 100 / denom ))
+    fi
+  fi
+
+  printf '{"_present":true,"engine":"mysql","buffer_bytes":%s,"occupied_bytes":%s,"hot_bytes":%s,"hit_ratio_pct":%s,"sample_note":"sampled","_reason":null}\n' \
+    "$bp_size" "$occupied" "$hot" "$hit" > "$out"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # Step 0: Detect MySQL/MariaDB version and flavor
 # ---------------------------------------------------------------------------
 MY_VERSION=""
@@ -534,6 +591,11 @@ for db in "${DB_LIST[@]}"; do
       _warn "stat_db_${db}.json failed"
     fi
   fi
+
+  BP_OUT="${OUTPUT_DIR}/buffer_pool_db_${db}.json"
+  _step "  Collecting buffer pool snapshot..."
+  _collect_buffer_pool_my "$db" "$BP_OUT"
+  _ok "buffer_pool_db_${db}.json  ($(_kb "$BP_OUT") KB)"
 done
 
 # ---------------------------------------------------------------------------

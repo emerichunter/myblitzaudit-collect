@@ -88,7 +88,8 @@ else
 fi
 
 for f in manifest.json global_snapshot.json catalog_db_alpha.json stat_db_alpha.json \
-         catalog_db_beta.json stat_db_beta.json schema_dump_alpha.sql schema_dump_beta.sql; do
+         buffer_pool_db_alpha.json catalog_db_beta.json stat_db_beta.json \
+         buffer_pool_db_beta.json schema_dump_alpha.sql schema_dump_beta.sql; do
   if [[ -s "$BUNDLE/$f" ]]; then _ok "$f"; else _bad "$f missing or empty"; fi
 done
 
@@ -114,7 +115,7 @@ m = json.load(open(os.path.join(bundle, "manifest.json"), encoding="utf-8-sig"))
 check(m.get("blitz_version") == "1.0", "manifest blitz_version is 1.0")
 check(set(m.get("databases", [])) == {"alpha", "beta"}, "manifest lists alpha and beta")
 check(m.get("host", "").startswith("docker:"), "manifest host records the container")
-check(len(m.get("files", [])) >= 7, "manifest enumerates the files")
+check(len(m.get("files", [])) >= 9, "manifest enumerates the files (including buffer_pool)")
 check(all("size_bytes" in f and f["size_bytes"] > 0 for f in m["files"]), "every file has a size")
 
 for f in glob.glob(os.path.join(bundle, "*.json")):
@@ -123,6 +124,15 @@ for f in glob.glob(os.path.join(bundle, "*.json")):
         check(True, os.path.basename(f) + " parses as JSON")
     except Exception as exc:
         check(False, os.path.basename(f) + " is not valid JSON: " + str(exc)[:60])
+
+bp = json.load(open(os.path.join(bundle, "buffer_pool_db_alpha.json"), encoding="utf-8-sig"))
+check("_present" in bp, "buffer_pool has _present key")
+if bp.get("_present"):
+    for k in ("engine","buffer_bytes","occupied_bytes","hot_bytes","hit_ratio_pct","sample_note"):
+        check(k in bp, "buffer_pool has key " + k)
+    check(bp["engine"] == "mysql", "buffer_pool engine is mysql")
+else:
+    check("_reason" in bp, "buffer_pool absent has _reason")
 
 cat = json.load(open(os.path.join(bundle, "catalog_db_alpha.json"), encoding="utf-8-sig"))
 check("tables" in cat or "table_inventory" in cat, "catalog has a table section")
