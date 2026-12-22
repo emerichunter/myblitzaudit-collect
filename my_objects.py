@@ -103,13 +103,13 @@ def queries_instance(c):
         'engines': lambda: c.select('engines', ['engine', 'support', 'transactions', 'xa', 'savepoints']),
         'tablespaces': lambda: c.select('innodb_tablespaces', ['name', 'space_type', 'space', 'file_size', 'allocated_size', 'autoextend_size', 'status', 'encryption']),
         'datafiles': lambda: c.select('files', ['tablespace_name', 'space', 'path', 'path_type', 'file_type', 'file_size', 'status']),
-        'user_privs': lambda: c.select('user_privileges', ['grantee', 'privilege_type', 'is_grantable']),
-        'schema_privs': lambda: c.select('schema_privileges', ['grantee', 'table_schema', 'privilege_type', 'is_grantable'], where=f"table_schema not in ({SYS})"),
-        'table_privs': lambda: c.select('table_privileges', ['grantee', 'table_schema', 'table_name', 'privilege_type', 'is_grantable'], where=f"table_schema not in ({SYS})"),
-        'column_privs': lambda: c.select('column_privileges', ['grantee', 'table_schema', 'table_name', 'column_name', 'privilege_type', 'is_grantable'], where=f"table_schema not in ({SYS})"),
-        'role_edges': lambda: c.select('role_edges', ['from_user', 'to_user', 'with_admin_option'], schema='mysql'),
-        'applicable_roles': lambda: c.select('applicable_roles', ['granted_role', 'grantee', 'is_default', 'is_mandatory']),
-        'proxies': lambda: c.select('proxies_priv', ['host', 'user', 'proxied_host', 'proxied_user', 'with_grant', 'grantor'], schema='mysql'),
+        'user_privs': lambda: "select privilege_type, is_grantable, count(*) as cnt from information_schema.user_privileges group by privilege_type, is_grantable",
+        'schema_privs': lambda: f"select privilege_type, is_grantable, count(*) as cnt from information_schema.schema_privileges where table_schema not in ({SYS}) group by privilege_type, is_grantable",
+        'table_privs': lambda: f"select privilege_type, is_grantable, count(*) as cnt from information_schema.table_privileges where table_schema not in ({SYS}) group by privilege_type, is_grantable",
+        'column_privs': lambda: f"select privilege_type, is_grantable, count(*) as cnt from information_schema.column_privileges where table_schema not in ({SYS}) group by privilege_type, is_grantable",
+        'role_edges': lambda: "select count(*) from mysql.role_edges",
+        'applicable_roles': lambda: "select count(*) from information_schema.applicable_roles",
+        'proxies': lambda: "select count(*) from mysql.proxies_priv",
         'routines': lambda: c.select('routines', ['routine_schema', 'routine_name', 'routine_type', 'definer', 'security_type', 'sql_mode', 'data_access', 'is_deterministic', 'routine_comment'], where=f"routine_schema not in ({SYS})"),
         'triggers': lambda: c.select('triggers', ['trigger_schema', 'trigger_name', 'event_manipulation', 'event_object_table', 'action_timing', 'definer', 'sql_mode'], where=f"trigger_schema not in ({SYS})"),
         'events': lambda: c.select('events', ['event_schema', 'event_name', 'definer', 'status', 'on_completion', 'event_type', 'interval_value', 'interval_field'], where=f"event_schema not in ({SYS})"),
@@ -169,8 +169,7 @@ def agreger_comptes(lignes, colonnes):
     le reste si on lisait des positions fixes."""
     idx = {nom: i for i, nom in enumerate(colonnes)}
     agg = {'nb': 0, 'plugins': {}, 'verrouilles': 0, 'expires': 0,
-           'ssl': {}, 'sans_mot_de_passe': 0, 'super': 0, 'privileges_eleves': 0,
-           'details': []}
+           'ssl': {}, 'sans_mot_de_passe': 0, 'super': 0, 'privileges_eleves': 0}
     eleves = ('file_priv', 'process_priv', 'grant_priv', 'repl_slave_priv',
               'repl_client_priv', 'shutdown_priv')
 
@@ -197,16 +196,13 @@ def agreger_comptes(lignes, colonnes):
         agg['sans_mot_de_passe'] += (a_mdp == '0')
         if any(champ(p, x).upper() == 'Y' for x in eleves):
             agg['privileges_eleves'] += 1
-        agg['details'].append({'user': champ(p, 'user'), 'host': champ(p, 'host'),
-                               'plugin': plugin, 'locked': locked,
-                               'ssl_type': ssl, 'super': superp})
     return agg
 
 
 # --------------------------------------------------------------- etage 2
 def queries_structure(c):
     return {
-        'columns': lambda: c.select('columns', ['table_schema', 'table_name', 'column_name', 'ordinal_position', 'column_default', 'is_nullable', 'data_type', 'column_type', 'character_set_name', 'collation_name', 'column_key', 'extra', 'generation_expression', 'column_comment'], where=f"table_schema not in ({SYS})"),
+        'columns': lambda: c.select('columns', ['table_schema', 'table_name', 'column_name', 'ordinal_position', 'column_default', 'is_nullable', 'data_type', 'column_type', 'character_set_name', 'collation_name', 'column_key', 'extra', 'generation_expression'], where=f"table_schema not in ({SYS})"),
         'indexes': lambda: c.select('statistics', ['table_schema', 'table_name', 'index_name', 'seq_in_index', 'column_name', 'non_unique', 'index_type', 'cardinality', 'sub_part', 'packed', 'nullable', 'index_comment', 'is_visible', 'expression'], where=f"table_schema not in ({SYS})"),
         'fks': lambda: ("select k.constraint_schema, k.constraint_name, k.table_schema, k.table_name, "
                         "k.column_name, k.ordinal_position, k.referenced_table_schema, k.referenced_table_name, "
@@ -215,8 +211,8 @@ def queries_structure(c):
                         "join information_schema.referential_constraints r "
                         "on r.constraint_schema=k.constraint_schema and r.constraint_name=k.constraint_name "
                         f"where k.referenced_table_name is not null and k.table_schema not in ({SYS})"),
-        'checks': lambda: c.select('check_constraints', ['constraint_schema', 'constraint_name', 'check_clause'], where=f"constraint_schema not in ({SYS})"),
-        'tables': lambda: c.select('tables', ['table_schema', 'table_name', 'table_type', 'engine', 'row_format', 'table_rows', 'avg_row_length', 'data_length', 'index_length', 'data_free', 'auto_increment', 'table_collation', 'create_options', 'table_comment'], where=f"table_schema not in ({SYS})"),
+        'checks': lambda: c.select('check_constraints', ['constraint_schema', 'constraint_name'], where=f"constraint_schema not in ({SYS})"),
+        'tables': lambda: c.select('tables', ['table_schema', 'table_name', 'table_type', 'engine', 'row_format', 'table_rows', 'avg_row_length', 'data_length', 'index_length', 'data_free', 'auto_increment', 'table_collation', 'create_options'], where=f"table_schema not in ({SYS})"),
         'histograms': lambda: c.select('column_statistics', ['schema_name', 'table_name', 'column_name']),
         'schemata': lambda: c.select('schemata', ['schema_name', 'default_character_set_name', 'default_collation_name'], where=f"schema_name not in ({SYS})"),
     }

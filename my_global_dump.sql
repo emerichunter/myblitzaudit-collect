@@ -181,56 +181,41 @@ SELECT CONCAT(
   )),
 
   -- -----------------------------------------------------------------------
-  -- users: from mysql.user — NEVER capture authentication_string or Password
+  -- users_summary: aggregated verdicts only — no individual User/Host
+  -- NEVER capture authentication_string or Password
   -- -----------------------------------------------------------------------
-  '],"users":[',
-  (SELECT COALESCE(GROUP_CONCAT(
-    JSON_OBJECT(
-      'User',              User,
-      'Host',              Host,
-      'plugin',            plugin,
-      'account_locked',    account_locked,
-      'password_expired',  password_expired,
-      -- Privilege flags
-      'Select_priv',       Select_priv,
-      'Insert_priv',       Insert_priv,
-      'Update_priv',       Update_priv,
-      'Delete_priv',       Delete_priv,
-      'Create_priv',       Create_priv,
-      'Drop_priv',         Drop_priv,
-      'Grant_priv',        Grant_priv,
-      'Super_priv',        Super_priv,
-      'Repl_slave_priv',   Repl_slave_priv,
-      'Repl_client_priv',  Repl_client_priv,
-      'Execute_priv',      Execute_priv,
-      'Create_user_priv',  Create_user_priv,
-      -- Computed risk fields
-      'is_superuser',      IF(Super_priv = 'Y', TRUE, FALSE),
-      'has_password',      IF(
-        plugin NOT IN ('', 'mysql_no_password', 'mysql_old_password') AND
-        plugin NOT LIKE 'auth_socket%' AND
-        plugin NOT LIKE 'unix_socket%', TRUE, FALSE),
-      'auth_type',         plugin,
-      'wild_host',         IF(Host = '%', TRUE, FALSE),
-      'risk_level',        CASE
-        WHEN Super_priv = 'Y' AND (Host = '%' OR Host = '')          THEN 'CRITICAL'
-        WHEN plugin IN ('', 'mysql_no_password', 'mysql_old_password') THEN 'CRITICAL'
-        WHEN Super_priv = 'Y'                                          THEN 'HIGH'
-        WHEN Grant_priv = 'Y'                                          THEN 'HIGH'
-        WHEN Host = '%'                                                THEN 'MEDIUM'
-        WHEN plugin = 'mysql_native_password'                          THEN 'LOW'
-        ELSE 'OK'
-      END
-    )
-    ORDER BY User, Host SEPARATOR ','
-  ), '')
-  -- Explicitly exclude authentication_string/Password columns:
-  FROM (SELECT User, Host, plugin,
-               account_locked, password_expired,
-               Select_priv, Insert_priv, Update_priv, Delete_priv,
-               Create_priv, Drop_priv, Grant_priv, Super_priv,
-               Repl_slave_priv, Repl_client_priv, Execute_priv, Create_user_priv
-        FROM mysql.user) u),
+  '],"users_summary":',
+  (SELECT JSON_OBJECT(
+    'total',          CAST(COUNT(*) AS SIGNED),
+    'superusers',     CAST(SUM(IF(Super_priv = 'Y', 1, 0)) AS SIGNED),
+    'no_password',    CAST(SUM(IF(plugin IN ('', 'mysql_no_password', 'mysql_old_password')
+                                OR plugin LIKE 'auth_socket%'
+                                OR plugin LIKE 'unix_socket%', 1, 0)) AS SIGNED),
+    'locked',         CAST(SUM(IF(COALESCE(account_locked, 'N') = 'Y', 1, 0)) AS SIGNED),
+    'expired',        CAST(SUM(IF(password_expired = 'Y', 1, 0)) AS SIGNED),
+    'wild_host',      CAST(SUM(IF(Host = '%', 1, 0)) AS SIGNED),
+    'grant_priv',     CAST(SUM(IF(Grant_priv = 'Y', 1, 0)) AS SIGNED),
+    'super_wild_host',CAST(SUM(IF(Super_priv = 'Y' AND (Host = '%' OR Host = ''), 1, 0)) AS SIGNED),
+    'plugins',        (SELECT CONCAT('{',
+                         GROUP_CONCAT(CONCAT('"', plugin, '":', cnt) SEPARATOR ','),
+                       '}')
+                       FROM (SELECT plugin, CAST(COUNT(*) AS SIGNED) AS cnt
+                             FROM mysql.user GROUP BY plugin) p),
+    'risk_levels',    (SELECT CONCAT('{',
+                         GROUP_CONCAT(CONCAT('"', rl, '":', cnt) SEPARATOR ','),
+                       '}')
+                       FROM (SELECT CASE
+                               WHEN Super_priv = 'Y' AND (Host = '%' OR Host = '') THEN 'CRITICAL'
+                               WHEN plugin IN ('', 'mysql_no_password', 'mysql_old_password') THEN 'CRITICAL'
+                               WHEN Super_priv = 'Y' THEN 'HIGH'
+                               WHEN Grant_priv = 'Y' THEN 'HIGH'
+                               WHEN Host = '%' THEN 'MEDIUM'
+                               WHEN plugin = 'mysql_native_password' THEN 'LOW'
+                               ELSE 'OK'
+                             END AS rl, CAST(COUNT(*) AS SIGNED) AS cnt
+                             FROM mysql.user GROUP BY rl) r)
+  )
+  FROM mysql.user),
 
   -- -----------------------------------------------------------------------
   -- storage_engine_summary: count and size per engine
@@ -307,32 +292,30 @@ SELECT CONCAT(
   ),
 
   -- -----------------------------------------------------------------------
-  -- global_grants: dynamic privileges (MySQL 8.0+)
+  -- global_grants_summary: dynamic privileges aggregated (MySQL 8.0+)
   -- -----------------------------------------------------------------------
-  ',"global_grants":[',
-  (SELECT COALESCE(GROUP_CONCAT(
-    JSON_OBJECT(
-      'USER', USER, 'HOST', HOST, 'PRIV', PRIV, 'WITH_GRANT_OPTION', WITH_GRANT_OPTION
-    )
-    ORDER BY USER, HOST, PRIV SEPARATOR ','
-  ), '')
+  ',"global_grants_summary":',
+  (SELECT JSON_OBJECT(
+    'total', CAST(COUNT(*) AS SIGNED),
+    'by_priv', (SELECT CONCAT('{',
+                  GROUP_CONCAT(CONCAT('"', PRIV, '":', cnt) SEPARATOR ','),
+                '}')
+                FROM (SELECT PRIV, CAST(COUNT(*) AS SIGNED) AS cnt
+                      FROM mysql.global_grants GROUP BY PRIV) g)
+  )
   FROM mysql.global_grants)
-  , '],\n',
+  , ',\n',
 
   -- -----------------------------------------------------------------------
-  -- role_edges: role grants (MySQL 8.0+)
+  -- role_edges_summary: role grants aggregated (MySQL 8.0+)
   -- -----------------------------------------------------------------------
-  '"role_edges":[',
-  (SELECT COALESCE(GROUP_CONCAT(
-    JSON_OBJECT(
-      'FROM_USER', FROM_USER, 'FROM_HOST', FROM_HOST,
-      'TO_USER', TO_USER, 'TO_HOST', TO_HOST,
-      'WITH_ADMIN_OPTION', WITH_ADMIN_OPTION
-    )
-    ORDER BY TO_USER, TO_HOST, FROM_USER SEPARATOR ','
-  ), '')
+  '"role_edges_summary":',
+  (SELECT JSON_OBJECT(
+    'total', CAST(COUNT(*) AS SIGNED),
+    'with_admin', CAST(SUM(IF(WITH_ADMIN_OPTION = 'Y', 1, 0)) AS SIGNED)
+  )
   FROM mysql.role_edges)
-  , '],\n',
+  , ',\n',
 
   -- -----------------------------------------------------------------------
   -- setup_consumers: P_S consumer state

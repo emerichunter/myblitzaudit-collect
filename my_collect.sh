@@ -471,7 +471,7 @@ _version_patch_sql() {
       sql="${sql//FROM mysql.role_edges)/FROM (SELECT 1 AS FROM_USER, \"\" AS FROM_HOST, \"\" AS TO_USER, \"\" AS TO_HOST, \"\" AS WITH_ADMIN_OPTION WHERE FALSE) AS mysql_role_edges)}"
     fi
   elif [[ "$suffix" == "catalog" ]]; then
-    sql="${sql//FROM information_schema.CHECK_CONSTRAINTS cc/FROM (SELECT \"\" AS CONSTRAINT_CATALOG, \"\" AS CONSTRAINT_SCHEMA, \"\" AS CONSTRAINT_NAME, \"\" AS CHECK_CLAUSE WHERE FALSE) cc}"
+    sql="${sql//FROM information_schema.CHECK_CONSTRAINTS cc/FROM (SELECT \"\" AS CONSTRAINT_CATALOG, \"\" AS CONSTRAINT_SCHEMA, \"\" AS CONSTRAINT_NAME WHERE FALSE) cc}"
   fi
 
   printf '%s\n' "$sql" > "$dst" || { printf '%s' "$src"; return; }

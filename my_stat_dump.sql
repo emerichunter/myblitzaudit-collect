@@ -151,7 +151,6 @@ SELECT CONCAT(
   (SELECT COALESCE(GROUP_CONCAT(
     JSON_OBJECT(
       'DIGEST',                    DIGEST,
-      'DIGEST_TEXT',               LEFT(DIGEST_TEXT, 2000),
       'SCHEMA_NAME',               SCHEMA_NAME,
       'COUNT_STAR',                CAST(COUNT_STAR AS SIGNED),
       'total_exec_sec',            ROUND(SUM_TIMER_WAIT   / 1e12, 4),

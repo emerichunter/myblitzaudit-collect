@@ -1,3 +1,5 @@
+> **Positioning** : database-layer cost audit — rightsizing informed by query patterns and schema health, not just CloudWatch graphs. We recommend; the client executes. See [blitz-plan/docs/POSITIONING.md](../../blitz-plan/docs/POSITIONING.md).
+
 # myblitzaudit-collect
 
 Zero-knowledge MySQL and MariaDB snapshot collector. One shell script (or one

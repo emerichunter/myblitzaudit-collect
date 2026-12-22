@@ -319,7 +319,7 @@ function Get-PatchedSql {
     if ($Kind -eq 'catalog') {
         $sql = $sql.Replace(
             'FROM information_schema.CHECK_CONSTRAINTS cc',
-            'FROM (SELECT "" AS CONSTRAINT_CATALOG, "" AS CONSTRAINT_SCHEMA, "" AS CONSTRAINT_NAME, "" AS CHECK_CLAUSE WHERE FALSE) cc')
+            'FROM (SELECT "" AS CONSTRAINT_CATALOG, "" AS CONSTRAINT_SCHEMA, "" AS CONSTRAINT_NAME WHERE FALSE) cc')
     } else {
         if (-not $HasGlobalGrants) {
             $sql = $sql.Replace('FROM mysql.global_grants)',
